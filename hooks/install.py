@@ -166,11 +166,22 @@ def relay_in_use(home):
     return False
 
 
+def dump(doc, slash_safe=False):
+    text = json.dumps(doc, indent=2) + "\n"
+    # Cursor strips // comments from hooks.json with a regex that doesn't skip
+    # strings, so "http://..." cuts the line and Cursor ignores the whole file.
+    # \/ is JSON's escape for the same /, and leaves no // for it to find.
+    return text.replace("/", "\\/") if slash_safe else text
+
+
 def apply(path, updater, command, dry_run):
-    before = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+    raw = path.read_text(encoding="utf-8") if path.exists() else ""
+    before = json.loads(raw) if raw else {}
     after = json.loads(json.dumps(before))
     updater(after, command)
-    if after == before:
+    slash_safe = updater is update_cursor
+    # A strict parse succeeded, so any // is inside a string: rewrite to repair it.
+    if after == before and not (slash_safe and "//" in raw):
         return "unchanged"
     if dry_run:
         return "would update"
@@ -178,7 +189,7 @@ def apply(path, updater, command, dry_run):
         backup = path.with_name(path.name + time.strftime(".bak-claude-light-%Y%m%d-%H%M%S"))
         shutil.copy2(path, backup)
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(after, indent=2) + "\n", encoding="utf-8")
+    path.write_text(dump(after, slash_safe), encoding="utf-8")
     return "updated"
 
 
